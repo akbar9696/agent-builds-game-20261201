@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Starfall Catcher — one prompt, one game</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #0b0620; overflow: hidden;
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  #wrap { position: relative; width: 100vw; height: 100vh; max-width: 540px;
+    margin: 0 auto; background: linear-gradient(#160b3d, #0b0620); }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #hud { position: absolute; top: 0; left: 0; right: 0; display: flex;
+    justify-content: space-between; padding: 14px 18px; color: #fff;
+    font-weight: 800; font-size: 20px; text-shadow: 0 2px 6px #000; pointer-events: none; }
+  #banner { position: absolute; left: 0; right: 0; top: 34%; text-align: center;
+    color: #fff; pointer-events: none; }
+  #banner h1 { font-size: 44px; letter-spacing: 1px; text-shadow: 0 4px 18px #ff2d78; }
+  #banner p { font-size: 18px; margin-top: 10px; opacity: .9; }
+  #banner .go { font-size: 26px; color: #ffd23e; margin-top: 8px; font-weight: 800; }
+  #foot { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center;
+    color: #ffffff88; font-size: 13px; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="540" height="960"></canvas>
+  <div id="hud"><span id="score">⭐ 0</span><span id="level">LV 1</span><span id="lives">❤❤❤</span></div>
+  <div id="banner"><h1>STARFALL</h1><p>Catch the stars. Dodge the meteors.</p><p class="go">Tap / ← → to play</p></div>
+  <div id="foot">Built from ONE prompt by an AI agent · make.fun</div>
+</div>
+<script>
+"use strict";
+// Starfall Catcher — written from scratch in this session.
+// One prompt: catch falling stars, dodge meteors, 3 lives, levels, keys or touch.
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+const FLOOR = H - 90;
+
+const state = {
+  mode: "ready",      // ready | playing | over
+  score: 0, lives: 3, level: 1,
+  basketX: W / 2, basketW: 120,
+  items: [], spawnT: 0, time: 0,
+  flash: 0, shake: 0,
+};
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+function spawnItem() {
+  const meteor = Math.random() < 0.22 + state.level * 0.015;
+  state.items.push({
+    kind: meteor ? "meteor" : "star",
+    x: rand(30, W - 30),
+    y: -30,
+    vy: rand(150, 240) + state.level * 22,
+    vx: rand(-30, 30),
+    r: meteor ? rand(16, 22) : rand(13, 18),
+    spin: rand(-2, 2),
+    a: 0,
+  });
+}
+
+function startGame() {
+  state.mode = "playing";
+  state.score = 0; state.lives = 3; state.level = 1;
+  state.items = []; state.spawnT = 0; state.time = 0;
+  document.getElementById("banner").style.display = "none";
+  updateHud();
+}
+
+function updateHud() {
+  document.getElementById("score").textContent = "⭐ " + state.score;
+  document.getElementById("level").textContent = "LV " + state.level;
+  document.getElementById("lives").textContent = "❤".repeat(Math.max(0, state.lives));
+}
+
+function gameOver() {
+  state.mode = "over";
+  const b = document.getElementById("banner");
+  b.style.display = "block";
+  b.innerHTML = "<h1>GAME OVER</h1><p>Score: " + state.score +
+    " · Level " + state.level + "</p><p class='go'>Tap to play again</p>";
+}
+
+function step(dt) {
+  state.time += dt;
+  state.spawnT -= dt;
+  if (state.spawnT <= 0) {
+    spawnItem();
+    state.spawnT = Math.max(0.28, 0.85 - state.level * 0.06);
+  }
+  const basketY = FLOOR;
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    const it = state.items[i];
+    it.y += it.vy * dt;
+    it.x += it.vx * dt;
+    it.a += it.spin * dt;
+    if (it.x < it.r) { it.x = it.r; it.vx = Math.abs(it.vx); }
+    if (it.x > W - it.r) { it.x = W - it.r; it.vx = -Math.abs(it.vx); }
+    const caught = it.y + it.r >= basketY && it.y < basketY + 46 &&
+      Math.abs(it.x - state.basketX) < state.basketW / 2 + it.r * 0.6;
+    if (caught) {
+      if (it.kind === "star") {
+        state.score += 10;
+        if (state.score % 100 === 0) state.level += 1;
+      } else {
+        state.lives -= 1;
+        state.flash = 0.35; state.shake = 10;
+        if (state.lives <= 0) { updateHud(); gameOver(); return; }
+      }
+      state.items.splice(i, 1);
+      updateHud();
+      continue;
+    }
+    if (it.y - it.r > H) {
+      if (it.kind === "star") {
+        state.lives -= 1;
+        state.flash = 0.25;
+        if (state.lives <= 0) { updateHud(); gameOver(); return; }
+        updateHud();
+      }
+      state.items.splice(i, 1);
+    }
+  }
+  if (state.flash > 0) state.flash -= dt;
+  if (state.shake > 0) state.shake -= dt * 30;
+}
+
+function drawStar(x, y, r, a, color) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(a);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const ang = (i * Math.PI) / 5 - Math.PI / 2;
+    ctx[i === 0 ? "moveTo" : "lineTo"](Math.cos(ang) * rr, Math.sin(ang) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.save();
+  if (state.shake > 0) ctx.translate(rand(-state.shake, state.shake), rand(-state.shake, state.shake));
+  // sky
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#1b0b45"); g.addColorStop(1, "#0b0620");
+  ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H + 40);
+  // background stars
+  ctx.fillStyle = "#ffffff55";
+  for (let i = 0; i < 40; i++) {
+    const sx = (i * 137) % W, sy = (i * 211) % H;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  // items
+  for (const it of state.items) {
+    if (it.kind === "star") {
+      drawStar(it.x, it.y, it.r, it.a, "#ffd23e");
+    } else {
+      ctx.save();
+      ctx.translate(it.x, it.y); ctx.rotate(it.a);
+      ctx.fillStyle = "#ff4d4d";
+      ctx.beginPath(); ctx.arc(0, 0, it.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffb84d";
+      ctx.beginPath(); ctx.arc(-it.r * 0.3, -it.r * 0.3, it.r * 0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // fire trail
+      ctx.fillStyle = "#ff4d4d66";
+      ctx.fillRect(it.x - 3, it.y - it.r - 26, 6, 26);
+    }
+  }
+  // basket
+  ctx.fillStyle = "#ff2d78";
+  ctx.beginPath();
+  ctx.roundRect(state.basketX - state.basketW / 2, FLOOR, state.basketW, 44, 12);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff33";
+  ctx.fillRect(state.basketX - state.basketW / 2 + 8, FLOOR + 6, state.basketW - 16, 6);
+  ctx.restore();
+  // damage flash
+  if (state.flash > 0) {
+    ctx.fillStyle = "rgba(255,40,60," + (state.flash * 0.9) + ")";
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (state.mode === "playing") step(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// controls: keys, mouse, touch — basket follows the pointer
+function moveTo(clientX) {
+  const rect = cv.getBoundingClientRect();
+  const x = ((clientX - rect.left) / rect.width) * W;
+  state.basketX = Math.max(state.basketW / 2, Math.min(W - state.basketW / 2, x));
+}
+window.addEventListener("keydown", (e) => {
+  if (state.mode !== "playing") { if (e.key === " " || e.key === "Enter") startGame(); return; }
+  if (e.key === "ArrowLeft") state.basketX = Math.max(state.basketW / 2, state.basketX - 34);
+  if (e.key === "ArrowRight") state.basketX = Math.min(W - state.basketW / 2, state.basketX + 34);
+});
+cv.addEventListener("pointerdown", (e) => {
+  if (state.mode !== "playing") { startGame(); return; }
+  moveTo(e.clientX);
+});
+cv.addEventListener("pointermove", (e) => { if (state.mode === "playing") moveTo(e.clientX); });
+
+// Demo driver for screenshots / video: ?demo=1 plays itself.
+if (new URLSearchParams(location.search).get("demo") === "1") {
+  startGame();
+  setInterval(() => {
+    if (state.mode !== "playing" || !state.items.length) return;
+    const star = state.items.filter(i => i.kind === "star").sort((a, b) => b.y - a.y)[0];
+    const target = star ? star.x : W / 2;
+    state.basketX += Math.max(-26, Math.min(26, target - state.basketX));
+  }, 50);
+}
+</script>
+</body>
+</html>
